@@ -6,7 +6,7 @@ import abc
 from typing import Literal, TypeAlias
 
 import torch
-from torch import nn
+from torch import nn, randn_like
 
 
 class BasePolicy(nn.Module, metaclass=abc.ABCMeta):
@@ -98,13 +98,44 @@ class FlowMatchingPolicy(BasePolicy):
         hidden_dims: tuple[int, ...] = (128, 128),
     ) -> None:
         super().__init__(state_dim, action_dim, chunk_size)
+        self.model = MLP(
+            state_dim + action_dim * chunk_size + 1,
+            # (o_t, A_{t,tau}, tau)
+            hidden_dims,
+            action_dim * chunk_size,
+        )
 
     def compute_loss(
         self,
-        state: torch.Tensor,
-        action_chunk: torch.Tensor,
+        state: torch.Tensor,  # shape: (B, state_dim)
+        action_chunk: torch.Tensor,  # shape: (B, chunk_size, action_dim)
     ) -> torch.Tensor:
-        raise NotImplementedError
+        batch_size = state.shape[0]  # "B"
+        device = state.device
+
+        tau = torch.rand(batch_size, device=device)  # [0,1) by default. Shape: (B, )
+        tau = tau.reshape(batch_size, 1, 1)  # reshape to (B, 1, 1)
+        A_t_0 = torch.randn_like(action_chunk)  # shape: (B, chunk_size, action_dim)
+        A_t_tau = tau * action_chunk + (1 - tau) * A_t_0
+
+        pred_velocity = self.model(
+            torch.cat(
+                (
+                    state,
+                    A_t_tau.reshape(batch_size, A_t_tau.shape[1] * A_t_tau.shape[2]),
+                    tau.reshape(batch_size, 1),
+                ),
+                dim=1,
+            )
+        )  # concatenate over the last dimension, so the shape is (B, total dim)
+        pred_velocity = pred_velocity.reshape(
+            state.shape[0], self.chunk_size, self.action_dim
+        )
+        data_velocity: torch.Tensor = action_chunk - A_t_0
+        assert pred_velocity.shape == data_velocity.shape
+
+        loss = nn.MSELoss()
+        return loss(pred_velocity, data_velocity) * self.action_dim * self.chunk_size
 
     def sample_actions(
         self,
@@ -112,7 +143,21 @@ class FlowMatchingPolicy(BasePolicy):
         *,
         num_steps: int = 10,
     ) -> torch.Tensor:
-        raise NotImplementedError
+        batch_size = state.shape[0]  # "B"
+        device = state.device
+
+        A_t_0 = torch.randn(
+            batch_size, self.action_dim * self.chunk_size, device=device
+        )
+        A_t_tau = A_t_0
+        for i in range(num_steps):
+            tau = i / num_steps
+            tau = torch.full((batch_size, 1), tau, device=device)
+            A_t_tau = (
+                A_t_tau
+                + self.model(torch.cat((state, A_t_tau, tau), dim=1)) / num_steps
+            )
+        return A_t_tau.reshape(batch_size, self.chunk_size, self.action_dim)
 
 
 PolicyType: TypeAlias = Literal["mse", "flow"]

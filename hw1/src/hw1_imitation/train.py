@@ -31,12 +31,12 @@ class TrainConfig:
     # The path to download the Push-T dataset to.
     data_dir: Path = Path("data")
 
-    # The policy type -- either MSE or flow.
+    # The policy type -- either mse or flow.
     policy_type: PolicyType = "mse"
     # The number of denoising steps to use for the flow policy (has no effect for the MSE policy).
     flow_num_steps: int = 10
     # The action chunk size.
-    chunk_size: int = 8
+    chunk_size: int = 4  # The performance was pretty better when using 4 than 8
 
     batch_size: int = 128
     lr: float = 3e-4
