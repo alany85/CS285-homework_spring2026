@@ -34,6 +34,20 @@ class BasePolicy(nn.Module, metaclass=abc.ABCMeta):
         """Generate a chunk of actions with shape (batch, chunk_size, action_dim)."""
 
 
+class MLP(nn.Module):
+    def __init__(self, in_dim: int, hidden_dims: tuple, out_dim: int):
+        super().__init__()
+        layers: list[nn.Module] = [nn.Linear(in_dim, hidden_dims[0]), nn.ReLU()]
+        for i in range(0, len(hidden_dims) - 1):
+            layers.append(nn.Linear(hidden_dims[i], hidden_dims[i + 1]))
+            layers.append(nn.ReLU())
+        layers.append(nn.Linear(hidden_dims[-1], out_dim))
+        self.net = nn.Sequential(*layers)
+
+    def forward(self, x):
+        return self.net(x)
+
+
 class MSEPolicy(BasePolicy):
     """Predicts action chunks with an MSE loss."""
 
@@ -46,21 +60,30 @@ class MSEPolicy(BasePolicy):
         hidden_dims: tuple[int, ...] = (128, 128),
     ) -> None:
         super().__init__(state_dim, action_dim, chunk_size)
+        self.model = MLP(state_dim, hidden_dims, action_dim * chunk_size)
 
     def compute_loss(
         self,
         state: torch.Tensor,
         action_chunk: torch.Tensor,
     ) -> torch.Tensor:
-        raise NotImplementedError
+        loss = nn.MSELoss()
+        pred_actions: torch.Tensor = self.model(state)
+        pred_actions = pred_actions.reshape(
+            state.shape[0], self.chunk_size, self.action_dim
+        )
+        data_actions: torch.Tensor = action_chunk
+        assert pred_actions.shape == data_actions.shape
+        return loss(pred_actions, data_actions) * self.chunk_size * self.action_dim
 
     def sample_actions(
         self,
         state: torch.Tensor,
         *,
-        num_steps: int = 10,
+        num_steps: int = 10,  # This is for the flow matching.
     ) -> torch.Tensor:
-        raise NotImplementedError
+        output_chunk: torch.Tensor = self.model(state)
+        return output_chunk.reshape(state.shape[0], self.chunk_size, self.action_dim)
 
 
 class FlowMatchingPolicy(BasePolicy):

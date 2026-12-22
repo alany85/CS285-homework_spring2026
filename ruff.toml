@@ -1,0 +1,8 @@
+line-length = 88
+
+[lint]
+extend-select = ["UP", "I", "B", "SIM", "N"]
+ignore = ["F722", "N803", "N806", "N812"]
+
+[lint.extend-per-file-ignores]
+"__init__.py" = ["E402", "F401", "F403", "E501"]

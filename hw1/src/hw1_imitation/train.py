@@ -11,6 +11,7 @@ import numpy as np
 import torch
 import tyro
 import wandb
+from fsspec.config import conf
 from torch.utils.data import DataLoader
 
 from hw1_imitation.data import (
@@ -19,8 +20,8 @@ from hw1_imitation.data import (
     download_pusht,
     load_pusht_zarr,
 )
-from hw1_imitation.model import build_policy, PolicyType
-from hw1_imitation.evaluation import Logger
+from hw1_imitation.evaluation import Logger, evaluate_policy
+from hw1_imitation.model import PolicyType, build_policy
 
 LOGDIR_PREFIX = "exp"
 
@@ -128,6 +129,40 @@ def run_training(config: TrainConfig) -> None:
     logger = Logger(log_dir)
 
     ### TODO: PUT YOUR MAIN TRAINING LOOP HERE ###
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=config.lr, weight_decay=config.weight_decay
+    )
+    count = 0
+    log_interval = config.log_interval  # 100
+    eval_interval = config.eval_interval  # 10,000
+    for epoch in range(config.num_epochs):
+        for data_batch in loader:
+            # "Data loader combines a dataset and a sampler, and provides an iterable
+            # over the given dataset." So every data_batch is a pair (state, action_chunk)
+            state, action_chunk = data_batch
+            state.to(device)
+            action_chunk.to(device)
+
+            optimizer.zero_grad()
+            loss = model.compute_loss(*data_batch)
+            loss.backward()
+            optimizer.step()
+
+            count += 1
+            if count % log_interval == 0:
+                wandb.log({"train-loss": loss.item()}, step=count)
+            if count % eval_interval == 0:
+                evaluate_policy(
+                    model,
+                    normalizer,
+                    device,
+                    config.chunk_size,
+                    config.video_size,
+                    config.num_video_episodes,
+                    config.flow_num_steps,
+                    count,
+                    logger,
+                )
 
     logger.dump_for_grading()
 
