@@ -109,6 +109,8 @@ class MLPPolicyPG(MLPPolicy):
         assert advantages.shape == log_prob.shape
         loss = -torch.multiply(advantages, log_prob).mean()
 
+        # This part is the place we really apply the formula of \delta J()
+
         # TODO: perform an optimizer step
         self.optimizer.zero_grad()
         loss.backward()
