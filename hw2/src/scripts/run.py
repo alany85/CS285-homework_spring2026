@@ -1,17 +1,16 @@
 import argparse
 import os
-from datetime import datetime
 import time
+from datetime import datetime
 
 import gym
 import numpy as np
 import torch
 import tqdm
-
 from agents.pg_agent import PGAgent
-from infrastructure import utils
 from infrastructure import pytorch_util as ptu
-from infrastructure.log_utils import setup_wandb, Logger, dump_log
+from infrastructure import utils
+from infrastructure.log_utils import Logger, dump_log, setup_wandb
 
 MAX_NVIDEO = 2
 
@@ -32,10 +31,7 @@ def run_training_loop(logger, args):
     ac_dim = env.action_space.n if discrete else env.action_space.shape[0]
 
     # simulation timestep, will be used for video saving
-    if hasattr(env, "model"):
-        fps = 1 / env.dt
-    else:
-        fps = env.env.metadata["render_fps"]
+    fps = 1 / env.dt if hasattr(env, "model") else env.env.metadata["render_fps"]
 
     # initialize agent
     agent = PGAgent(
@@ -61,7 +57,12 @@ def run_training_loop(logger, args):
         print(f"\n********** Iteration {itr} ************")
         # TODO: sample `args.batch_size` transitions using utils.sample_trajectories
         # make sure to use `max_ep_len`
-        trajs, envsteps_this_batch = None, None
+        trajs, envsteps_this_batch = utils.sample_trajectories(
+            env,
+            agent.actor,
+            min_timesteps_per_batch=args.batch_size,  # What should this be?
+            max_length=max_ep_len,
+        )
         total_envsteps += envsteps_this_batch
 
         # trajs should be a list of dictionaries of NumPy arrays, where each dictionary corresponds to a trajectory.
@@ -69,7 +70,12 @@ def run_training_loop(logger, args):
         trajs_dict = {k: [traj[k] for traj in trajs] for k in trajs[0]}
 
         # TODO: train the agent using the sampled trajectories and the agent's update function
-        train_info: dict = None
+        train_info: dict = agent.update(
+            trajs_dict["observation"],
+            trajs_dict["action"],
+            trajs_dict["reward"],
+            trajs_dict["terminal"],
+        )
 
         if itr % args.scalar_log_freq == 0:
             # save eval metrics
@@ -90,7 +96,7 @@ def run_training_loop(logger, args):
 
             # perform the logging
             for key, value in logs.items():
-                print("{} : {}".format(key, value))
+                print(f"{key} : {value}")
             logger.log(logs, itr)
             print("Done logging...\n\n", flush=True)
 
@@ -113,8 +119,8 @@ def run_training_loop(logger, args):
 
 def setup_arguments(args=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("--env_name", type=str, default='CartPole-v0')
-    parser.add_argument("--exp_name", type=str, default='exp')
+    parser.add_argument("--env_name", type=str, default="CartPole-v0")
+    parser.add_argument("--exp_name", type=str, default="exp")
     parser.add_argument("--n_iter", "-n", type=int, default=200)
 
     parser.add_argument("--use_reward_to_go", "-rtg", action="store_true")
@@ -156,10 +162,10 @@ def main(args):
     exp_name = f"{args.env_name}_{args.exp_name}_sd{args.seed}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
 
     config = vars(args)
-    setup_wandb(project='cs285_hw2', name=exp_name, config=config)
+    setup_wandb(project="cs285_hw2", name=exp_name, config=config)
     args.save_dir = os.path.join(logdir_prefix, exp_name)
     os.makedirs(args.save_dir, exist_ok=True)
-    logger = Logger(os.path.join(args.save_dir, 'log.csv'))
+    logger = Logger(os.path.join(args.save_dir, "log.csv"))
 
     run_training_loop(logger, args)
 

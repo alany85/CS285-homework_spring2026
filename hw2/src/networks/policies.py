@@ -1,14 +1,12 @@
 import itertools
-from torch import nn
-from torch.nn import functional as F
-import torch.distributions as D
-from torch import optim
 
 import numpy as np
 import torch
-from torch import distributions
-
+import torch.distributions as D
 from infrastructure import pytorch_util as ptu
+from torch import distributions, nn, optim
+from torch.nn import MSELoss
+from torch.nn import functional as F
 
 
 class MLPPolicy(nn.Module):
@@ -60,11 +58,12 @@ class MLPPolicy(nn.Module):
     def get_action(self, obs: np.ndarray) -> np.ndarray:
         """Takes a single observation (as a numpy array) and returns a single action (as a numpy array)."""
         # TODO: implement get_action
-        action = None
-
+        action_dist = self.forward(ptu.from_numpy(obs))
+        action = action_dist.sample()
+        action = ptu.to_numpy(action)
         return action
 
-    def forward(self, obs: torch.FloatTensor):
+    def forward(self, obs: torch.Tensor) -> torch.distributions.Distribution:
         """
         This function defines the forward pass of the network.  You can return anything you want, but you should be
         able to differentiate through it. For example, you can return a torch.FloatTensor. You can also return more
@@ -72,10 +71,14 @@ class MLPPolicy(nn.Module):
         """
         if self.discrete:
             # TODO: define the forward pass for a policy with a discrete action space.
-            pass
+            logits = self.logits_net(obs)
+            dist = D.Categorical(logits=logits)
+            return dist
         else:
             # TODO: define the forward pass for a policy with a continuous action space.
-            pass
+            mean = self.mean_net(obs)
+            dist = D.Normal(loc=mean, scale=torch.exp(self.logstd))
+            return dist
 
     def update(self, obs: np.ndarray, actions: np.ndarray, *args, **kwargs) -> dict:
         """
@@ -95,15 +98,21 @@ class MLPPolicyPG(MLPPolicy):
         advantages: np.ndarray,
     ) -> dict:
         """Implements the policy gradient actor update."""
-        obs = ptu.from_numpy(obs)
-        actions = ptu.from_numpy(actions)
-        advantages = ptu.from_numpy(advantages)
+        obs: torch.Tensor = ptu.from_numpy(obs)
+        actions: torch.Tensor = ptu.from_numpy(actions)
+        advantages: torch.Tensor = ptu.from_numpy(advantages)
 
         # TODO: compute the policy gradient actor loss
-        loss = None
+        log_prob = self.forward(obs).log_prob(actions)
+        if not self.discrete:
+            log_prob = torch.sum(log_prob, dim=1)
+        assert advantages.shape == log_prob.shape
+        loss = -torch.multiply(advantages, log_prob).mean()
 
         # TODO: perform an optimizer step
-        pass
+        self.optimizer.zero_grad()
+        loss.backward()
+        self.optimizer.step()
 
         return {
             "Actor Loss": loss.item(),
