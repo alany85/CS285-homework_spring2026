@@ -2,6 +2,7 @@ from typing import Any, Optional, Sequence
 
 import numpy as np
 import torch
+from infrastructure import pytorch_util as ptu
 from networks.critics import ValueCritic
 from networks.policies import MLPPolicyPG
 from torch import nn
@@ -88,7 +89,8 @@ class PGAgent(nn.Module):
         # step 4: if needed, use all datapoints (s_t, a_t, q_t) to update the PG critic/baseline
         if self.critic is not None:
             # TODO: perform `self.baseline_gradient_steps` updates to the critic/baseline network
-            critic_info = None
+            for _ in range(self.baseline_gradient_steps):
+                critic_info = self.critic.update(obs, q_values)
 
             info.update(critic_info)
 
@@ -164,12 +166,14 @@ class PGAgent(nn.Module):
             advantages = q_values
         else:
             # TODO: run the critic and use it as a baseline
-            values = None
+            obs: torch.Tensor = ptu.from_numpy(obs)
+            values = ptu.to_numpy(self.critic(obs))
+            print(values.shape, q_values.shape)
             assert values.shape == q_values.shape
 
             if self.gae_lambda is None:
                 # TODO: if using a baseline, but not GAE, what are the advantages?
-                advantages = None
+                advantages = q_values - values
             else:
                 # TODO: implement GAE
                 batch_size = obs.shape[0]
@@ -189,6 +193,8 @@ class PGAgent(nn.Module):
 
         # TODO: normalize the advantages to have a mean of zero and a standard deviation of one within the batch
         if self.normalize_advantages:
-            pass
+            adv_mean = np.mean(advantages)
+            adv_std = np.std(advantages)
+            advantages = (advantages - adv_mean) / (adv_std + 10 ^ (-8))
 
         return advantages
