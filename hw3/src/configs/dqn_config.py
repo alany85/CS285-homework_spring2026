@@ -1,20 +1,19 @@
 from typing import Optional, Tuple
 
 import gym
-from gym.wrappers.record_episode_statistics import RecordEpisodeStatistics
-from gym.wrappers.frame_stack import FrameStack
-
 import numpy as np
 import torch
 import torch.nn as nn
-
-from configs.schedule import (
-    LinearSchedule,
-    PiecewiseSchedule,
-    ConstantSchedule,
-)
+from gym.wrappers.frame_stack import FrameStack
+from gym.wrappers.record_episode_statistics import RecordEpisodeStatistics
 from infrastructure import pytorch_util as ptu
 from networks.critics import DQNCritic
+
+from configs.schedule import (
+    ConstantSchedule,
+    LinearSchedule,
+    PiecewiseSchedule,
+)
 
 
 def basic_dqn_config(
@@ -30,7 +29,7 @@ def basic_dqn_config(
     use_double_q: bool = False,
     learning_starts: int = 20000,
     batch_size: int = 128,
-    **kwargs
+    **kwargs,
 ):
     def make_critic(observation_shape: Tuple[int, ...], num_actions: int) -> nn.Module:
         return DQNCritic(
@@ -162,7 +161,9 @@ def atari_dqn_config(
     try:
         from infrastructure.atari_wrappers import wrap_deepmind
     except ImportError:
-        raise ImportError("Please install atari dependencies: pip install gym[atari,accept-rom-license]")
+        raise ImportError(
+            "Please install atari dependencies: pip install gym[atari,accept-rom-license]"
+        )
 
     def make_env(eval=False, render=False):
         return wrap_deepmind(
@@ -170,7 +171,9 @@ def atari_dqn_config(
         )
 
     # Shorten env_name if it's too long (e.g., MsPacmanNoFrameskip-v0 -> MsPacman)
-    short_env_name = env_name.replace("NoFrameskip-v0", "").replace("NoFrameskip-v4", "")
+    short_env_name = env_name.replace("NoFrameskip-v0", "").replace(
+        "NoFrameskip-v4", ""
+    )
 
     log_string = "{}_{}".format(
         short_env_name,

@@ -1,19 +1,17 @@
-import time
 import argparse
-import yaml
 import os
-
-from agents.dqn_agent import DQNAgent
-from configs import dqn_config
+import time
 
 import gym
 import numpy as np
 import torch
-from infrastructure import pytorch_util as ptu
 import tqdm
-
+import yaml
+from agents.dqn_agent import DQNAgent
+from configs import dqn_config
+from infrastructure import pytorch_util as ptu
 from infrastructure import utils
-from infrastructure.log_utils import Logger, setup_wandb, dump_log
+from infrastructure.log_utils import Logger, dump_log, setup_wandb
 from infrastructure.replay_buffer import MemoryEfficientReplayBuffer, ReplayBuffer
 
 MAX_NVIDEO = 2
@@ -57,9 +55,7 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
         stacked_frames = True
         frame_history_len = env.observation_space.shape[0]
         assert frame_history_len == 4, "only support 4 stacked frames"
-        replay_buffer = MemoryEfficientReplayBuffer(
-            frame_history_len=frame_history_len
-        )
+        replay_buffer = MemoryEfficientReplayBuffer(frame_history_len=frame_history_len)
     elif len(env.observation_space.shape) == 1:
         stacked_frames = False
         replay_buffer = ReplayBuffer()
@@ -73,9 +69,9 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
 
         observation = env.reset()
 
-        assert not isinstance(
-            observation, tuple
-        ), "env.reset() must return np.ndarray - make sure your Gym version uses the old step API"
+        assert not isinstance(observation, tuple), (
+            "env.reset() must return np.ndarray - make sure your Gym version uses the old step API"
+        )
         observation = np.asarray(observation)
 
         if isinstance(replay_buffer, MemoryEfficientReplayBuffer):
@@ -87,7 +83,7 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
         epsilon = exploration_schedule.value(step)
 
         # TODO(Section 2.4): Compute action
-        action = None
+        action = agent.get_action(observation, epsilon)  # ty: ignore[invalid-argument-type]
         # ENDTODO
 
         next_observation, reward, done, info = env.step(action)
@@ -118,23 +114,33 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
         if done:
             reset_env_training()
 
-            logger.log({
-                "Train_EpisodeReturn": info["episode"]["r"],
-                "Train_EpisodeLen": info["episode"]["l"],
-            }, step)
+            logger.log(
+                {
+                    "Train_EpisodeReturn": info["episode"]["r"],
+                    "Train_EpisodeLen": info["episode"]["l"],
+                },
+                step,
+            )
         else:
             observation = next_observation
 
         # Main DQN training loop
         if step >= config["learning_starts"]:
             # TODO(Section 2.4): Sample config["batch_size"] samples from the replay buffer
-            batch = None
+            batch = replay_buffer.sample(config["batch_size"])
             # ENDTODO
 
             batch = ptu.from_numpy(batch)
 
             # TODO(Section 2.4): Train the agent.
-            update_info = None
+            update_info = agent.update(
+                obs=batch["observations"],
+                action=batch["actions"],
+                reward=batch["rewards"],
+                next_obs=batch["next_observations"],
+                done=batch["dones"],
+                step=step,
+            )
             # ENDTODO
 
             # Logging code

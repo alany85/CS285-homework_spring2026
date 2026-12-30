@@ -1,18 +1,15 @@
-from typing import Tuple, Optional
+from typing import Optional, Tuple
 
 import gym
-
 import numpy as np
 import torch
 import torch.nn as nn
-
-from networks.policies import MLPPolicy
-from networks.critics import StateActionCritic
-from infrastructure import pytorch_util as ptu
-
-from gym.wrappers.rescale_action import RescaleAction
 from gym.wrappers.clip_action import ClipAction
 from gym.wrappers.record_episode_statistics import RecordEpisodeStatistics
+from gym.wrappers.rescale_action import RescaleAction
+from infrastructure import pytorch_util as ptu
+from networks.critics import StateActionCritic
+from networks.policies import MLPPolicy
 
 
 def sac_config(
@@ -94,9 +91,7 @@ def sac_config(
         return RecordEpisodeStatistics(
             ClipAction(
                 RescaleAction(
-                    gym.make(
-                        env_name, render_mode="rgb_array" if render else None
-                    ),
+                    gym.make(env_name, render_mode="rgb_array" if render else None),
                     -1,
                     1,
                 )
